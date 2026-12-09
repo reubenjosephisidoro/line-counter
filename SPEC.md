@@ -3,7 +3,7 @@
 "Submitted for your approval: a 1997 Corolla, ID 3, last seen at y=397. It will cross no line.   
 It will register no event. It has entered... the Twilight Zone."
 
-*Last updated: 2026-10-20* 
+*Last updated: 2026-12-09* 
 
 This document details the high-level scope of this project. It aims to identify what  
 the delivarible is, what it is not, foundational parameters, architectural constraints,   
@@ -16,7 +16,8 @@ acceptable accuracy thresholds before development begins.
 
 **Given:**
 - A recorded video file from a fixed camera
-- A user-defined line specified in `config`
+- One or more user-defined counting lines specified in `config`, each with its  
+  own counting zone and hysteresis setting (`hys_n`)
 
 The system produces one event per vehicle that crosses the line.
 
@@ -35,10 +36,10 @@ Each event records:
 | `direction` | text | `A --> B` or `B --> A` |
 | `class` | text | car, truck, bus, or motorcycle |
 
-Events are written to a single database table. This table is shared across all processed video clips     
-and will be the system's single source of truth. It writes each crossing (event) to the database   
-as it happens, and when you ask for a total, it counts the rows. Every reported figure is a query    
-of the stored events.  
+Events are written to a single database table. This table is shared across all processed video clips  
+and will be the system's single source of truth. Each crossing (event) is kept in memory while the clip  
+is processed, then all of them are written to the database once the clip finishes. When you ask for a  
+total, it counts the rows. Every reported figure is a query of the stored events.  
 
 All reporting is derived from the table:  
 
@@ -68,7 +69,7 @@ change does not inflate counts.
 
 Accuracy is measured using manually-counted ground truth on a held-out   
 evaluation dataset (a separate held out segment of video clips).   
-Three metrics are reported per clip:  
+Two metrics are reported per clip:  
 
 | Metric | Definition | Target |
 |---|---|---|

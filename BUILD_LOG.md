@@ -1,5 +1,60 @@
 **This log is for my personal reference but I placed it here because it will show the actual process of completing the project (even though it's messier than the README)
 
+## *Last Update: 2026-12-09*
+
+### DONE
+
+- Rebuilt `src` following the notebook code so the eval notebook can import the exact code that the evaluation will run. 
+- This commit includes `config.py`, `geometry.py`, `counting.py`, `tracking.py`, and an empty `__init__.py`
+- `render.py` (for drawing functionalities) is still being worked on and is not in this commit
+- Added `config.py` for settings that do not change between clips
+  - Has `CLASS_MAP`, `DIR_LABELS`, and `COOLDOWN_S = 1.2`, which is the fixed cooldown in seconds.
+  - `to_frames()` converts seconds into number of frames (based on a clip's fps), so `cooldown` is no longer a raw frame count
+  - `load_yaml()` for reading the config files
+- Added `geometry.py` with `anchor_point()`, `side_of_line()`, `make_zone()`, and `point_in_zone()`
+  - `counting.py` and the drawing module would both call these same functions, so both modules always agree on:  
+    - Which side of a line a vehicle is on (its sign)
+    - Whether it is inside a counting zone
+- Updated `LineCrossingCounter` in `counting.py`
+  - It now raises `ValueError` on 
+    - A line drawn right to left 
+    - A zone with fewer than 3 points 
+    - and `hys_n` below 1, instead of running with them 
+  - Track IDs and class IDs are stored as `int` (the notebooks stored them as `float`)
+  - Added `build_counters()` for creating one counter per line from a clip's YAML entry, with `cooldown` set from `COOLDOWN_S` and the clip's fps
+  - Added `to_events()` to turn each counter's crossings into events (as established in `SPEC`), sorted by frame number
+- Updated `tracking.py`
+  - `load_model()` loads a fresh YOLO model to be used for each clip, since the tracker keeps its tracks and IDs inside the YOLO model
+  - `track_vehicles()` and `detect_vehicles()` turn each frame's detection into a plain dict, so counting don't depend on Ultralytics objects. 
+  - `track_vehicles()` also returns the raw Ultralytics results for drawing using its own `.plot()`
+
+### STILL BROKEN
+
+- `src` is not finished. `render.py`, `analysis.py`, `pipeline.py`, and `setup_tools.py` are still to be created
+- The new `src` code has not been run on real footage yet. 
+  - Replaying the saved study clip detections with them is the check showing it gives the same events as in the `counting-study-eval` notebooks
+- There is no tracker config file for 24 fps. A 24 fps clip (reported as 24.00007 in one clip) would raise an error until we add one
+- The overlay sizes of the drawings are fixed so labels looked too big on 720p and 1080p clips and were hard to read on 4K. 
+  - This will be fixed in `render.py` by scaling every drawing size based on the clip's frame resolution
+
+### LEARNINGS
+
+- The numbered experiment notebooks (1 to 6) keep their own copies of the code, so their results can still be reproduced exactly as they were run
+- Only the eval notebook (`7-counting-evaluation` to be added) imports from `src`, so the evaluation measures the code as it will be shipped
+- Ultralytics uses `agnostic_nms=False` by default, so we must set our functions to `True` themselves of relying on the default
+- `cv2.line` and `cv2.rectangle` only accept whole-number pixel coordinates. Float coordinates raise an error
+- Overlay sizes (font size, padding, and lines) should scale with the frame's resolution instead of being fixed numbers. 
+  - It turns out, this is the same approach Ultralytics uses in its own `plot()`
+
+### FOR THE NEXT SESSION
+
+- Finish `render.py`, then write `analysis.py`, `pipeline.py`, and `setup_tools.py` (including `scale_line`)
+- Replay the saved study clip detections through `src` and compare the events with notebook 6 `counting-study-eval`. 
+  - Note that we only compare the values because IDs are now `int` (previously `float`)
+- Tag the commit `eval-v1` before0 running `7-counting-evaluation` on each eval clip once
+- Decide whether the targets apply per clip or per line
+- Update `SPEC.md`: remove direction accuracy and update the eval clip list (now 2 overhead and 2 roadside)
+
 
 ## *Last Update: 2026-11-28*
 
