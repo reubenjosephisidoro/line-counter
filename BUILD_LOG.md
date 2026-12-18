@@ -1,5 +1,103 @@
 **This log is for my personal reference but I placed it here because it will show the actual process of completing the project (even though it's messier than the README)
 
+## *Last Update: 2026-12-18*
+
+### DONE
+
+- Finished the `src` modules the evaluation will run. This commit adds `render.py`, `analysis.py`, and `pipeline.py`. 
+  - It also includes updates on the modules `config.py`, `geometry.py`, `counting.py`, and `tracking.py` from the last commit
+- Added `render.py` for drawing annotations and a counting panel on the output videos
+  - Split the old `draw_annotations` into `draw_lines()`, `draw_detection()`, and `draw_counts()`. 
+    - `DebugOverlay` calls all three, replacing `draw_annotations()`
+  - Line and box thickness, text size, and spacing are set for 1080p and scaled to each frame's resolution in `_style()` 
+    - This allows drawings to look about the same on 720p, 1080p, and 4K clips
+  - Made boxes and labels smaller (box thickness 2 and label scale 0.4 at 1080p), because bigger labels were covering the vehicles
+  - The count panel is now semi-transparent (the video behind it is dimmed to 45% brightness) instead of being solid black
+  - Each count row shows the line's total and its count per direction, using shortened direction labels (`A->B` and `B->A`)
+- Added a debug mode to the drawings, handled by the `DebugOverlay` class in `render.py`
+  - Each vehicle inside a counting zone has an anchor dot at the bottom center of its box. Its color shows the crossing state:
+    - White -- no crossing in progress
+    - Orange -- crossed and waiting for `hys_n` sightings. It leaves one orange trail dot per sighting
+    - Green -- crossing confirmed and counted
+    - Red -- crossing confirmed but denied by the cooldown
+  - Green or red lasts 1.2 seconds after confirmation, while the vehicle leaves dots in that color. 
+    - The orange trail also stays within that duration 
+    - After 1.2 seconds all trails disappear and the dot goes back to its neutral color (white)
+  - A vehicle's dot and trails are only drawn on frames where that vehicle is detected
+    - If a detection drops out or occluded, then its trail will not show, reappearing only once the detection reappears 
+  - If a vehicle crosses back before `hys_n` sightings, the crossing is cancelled and the dot goes back to white
+  - If it crosses back during its green or red run (after being confirmed), the old trails disappear and a new crossing starts
+  - If a vehicle has states on more than one line, the most recent state will be considered. On a same-frame tie, green wins
+  - The counting lines are now light gray with a black outline (previously red). 
+  - For `FLASH_S` (0.3 seconds) after a crossing is confirmed, the line flashes a green color (counted) or red (denied) drawn twice as thick
+  - The count panel now starts with a clock row (as `h:mm:ss.s` and the frame number) and ends with a one-line legend of the dot colors
+- Corrected the `study_eval_overhead_medium_01` setup numbers (outgoing line) after the debug overlay showed a wrong-way event in detail
+  - At frame 6879, a split detection places a second box (ID 2423) on the front of a car (ID 2417), and it's already past the outgoing line
+  - 2417 disappeared and 2423's remained but its anchor jumped back across the line. That was counted as a B->A crossing (phantom count)
+  - The car then crossed A->B under ID 2423 within the cooldown so that crossing was denied, and the car's real crossing was not counted (miss)
+  - Outgoing is now 1 phantom and 2 misses (was 0 and 1). GER increased from 0.8% to 2.4% for that line and 0.7% to 1.4% for the clip. 
+- Added `analysis.py`
+  - `FrameLogger` records every detection on every frame. It uses the counters' `confirmed_sides` to record sides
+  - `get_span` became `crossing_runs()`, which is a standalone function (instead of a `FrameLogger` method) that takes the log table 
+  - `get_scores()` raises a warning instead of simply printing when there is a discrepancy
+- Added `pipeline.py`
+  - `run_clip()` replaces `process_clip`. It runs either model inference or a replay of saved detections
+  - The output video is optional. A replay with no output video does not read the video at all, 
+    - Counts-only replays, without writing to an output container, are much faster
+  - Added `video_info()`, `save_detections()`, and `load_detections()`
+  - Checks that the saved detections match the clip's number of frames. 
+    - When the video is read, it compares the saved detections against the frames that are actually read. 
+    - When the video is not read, it falls back to the frame count in the file's metadata
+  - When writing an output video, `run_clip()` creates one `DebugOverlay` instance per clip, using it to draw on each frame
+- Updated `counting.py`. Events still use the crossing frame but each crossing record now keeps these two: 
+  - `flip_frame`, which is the frame where the vehicle was first seen on the new side
+  - `confirmed_frame`, which is the frame the crossing was confirmed.   
+  - Each `pending` crossing now keeps a `trail` of its anchor points, one per sighting on the new side
+  - Added `outcomes`, which records every confirmed crossing, whether counted or denied by the cooldown, with its anchor trail included. 
+    - Before this, denied crossings were not recorded anywhere
+- Created notebook 7 to check outputs generated by runs using `src` against notebook 6's code before the eval
+  - Replayed the saved study clip detections using a copy of the notebook 6 counting code and via `src`
+  - Compared the events of both the notebook's code and `src` with an outer merge on line, vehicle ID, frame number, direction, and class
+  - All four study clips matched with no differences
+  - Notebook 6 code maintained the cooldown of 30 frames on the first three study clips (at 25-30 fps) 
+    - It used `to_frames(1.2, fps)` (72 frames) on the 60 fps `study_eval_roadside_medium_02` final clip. 
+  - The `src` runs were set to the same cooldowns as the notebook 6's code so only the code was being compared
+- Also replayed each study clip through `src` but with an output video. This is to check the drawings at different resolutions and frame rates
+- The eval notebook will be `8-counting-evaluation`, since notebook 7 is now the `src` check
+- `FrameLogger` now writes "N/A" for a line ID whenever the vehicle's anchor point is outside that line's counting zone
+  - Just like how it will write "N/A" when the counter has not seen the vehicle before
+  - Vehicles leaving the zone kept their last side in the log, So before this update, `get_span()` counted those frames as sightings
+  - That can make `count` (M candidates) higher than the sightings the counter will actually consider
+    - The counter ignores vehicles outside its zone, so those sightings will not count toward `hys_n`. 
+    - For example, at `hys_n=6`, a vehicle seen 4 times inside the zone and 3 times outside it is not going to be confirmed as a crossing. 
+      - The counter only sees 4 sightings, while M = 7 and `hys_n=6`
+  - M is meant to act as a ceiling for `hys_n`, so it has to count only what the counter will consider
+
+### STILL BROKEN
+
+- Notebook 7 tested only counting and drawing. Detection and tracking in `src` have not been run on eval clips (real footage) yet. 
+  - That will happen in the eval notebook `8-counting-evaluation`
+- There is still no tracker config file for 24 fps (not a priority since there is currently no 24 fps in the eval clips)
+- No evaluation tests yet (to be done in the next session)
+
+### LEARNINGS
+
+- Comparing actual events shows actual differences as opposed to comparing totals, which may not not. 
+  - For instance, a dropped crossing and an extra one cancel out in the totals, which is the same way they cancel out in the net count error
+- `cv2.VideoWriter` does not seem to raise an error when it cannot write. It just writes nothing if the folder or path does not exist
+- OpenCV line, box, and text thickness (and it turns out dot radius) have to be whole numbers, but the font scale can be a decimal
+- Reminder: M has to come only from sightings inside the counting zone, since those are the only ones the counter uses toward `hys_n`. 
+  - A vehicle still detected after leaving the zone remains on the correct side, but those sightings cannot count for `hys_n`
+- Drawing that depends on earlier frames (like the green and red trails after a confirmation) needs a class that keeps state between frames. 
+  - A plain drawing function only sees the current frame
+
+### FOR THE NEXT SESSION
+
+- Tag this commit `eval-v1`
+- Run `8-counting-evaluation` on each eval clip once. Hand count, label each phantom and miss, compute scores, then record each error's cause
+- Decide whether the targets apply per clip or per line
+
+
 ## *Last Update: 2026-12-09*
 
 ### DONE
@@ -51,7 +149,8 @@
 - Finish `render.py`, then write `analysis.py`, `pipeline.py`, and `setup_tools.py` (including `scale_line`)
 - Replay the saved study clip detections through `src` and compare the events with notebook 6 `counting-study-eval`. 
   - Note that we only compare the values because IDs are now `int` (previously `float`)
-- Tag the commit `eval-v1` before0 running `7-counting-evaluation` on each eval clip once
+  - We might do this in a notebook 7 `counting-study-src-confirmation`
+- Tag the commit `eval-v1` before running `counting-evaluation` on each eval clip once
 - Decide whether the targets apply per clip or per line
 - Update `SPEC.md`: remove direction accuracy and update the eval clip list (now 2 overhead and 2 roadside)
 

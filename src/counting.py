@@ -1,9 +1,10 @@
 """
-A LineCrossingCounter instance monitors one counting line. For each frame, it 
-receives the tracked detections to keep track of which side of the line each 
-vehicle is on. It records a crossing when a vehicle moves to the other side 
-and remains there. Create one counter per line or build them all from a clip's 
-config with `build_counters()`.
+A LineCrossingCounter instance monitors one counting line. 
+
+For each frame, a LineCrossingCounter instance receives the tracked detections 
+to keep track of which side of the line each vehicle is on. It records a crossing 
+when a vehicle moves to the other side and remains there. Create one counter per 
+line or build them all from a clip's config with `build_counters()`.
 """
 
 from .config import CLASS_MAP, COOLDOWN_S, DIR_LABELS, to_frames
@@ -12,13 +13,14 @@ from .geometry import anchor_point, make_zone, point_in_zone, side_of_line
 
 class LineCrossingCounter:
     """
-    Counts vehicles crossing a single counting line. Only vehicles whose anchor 
-    point is within the line's counting zone are considered for counting. 
-    A vehicle that appears on the other side of the line (from a previous side)
-    starts a pending crossing, which is only confirmed once it has been seen 
-    on that side at `hys_n` number of frames. A confirmed crossing is counted 
-    unless that same vehicle was already counted within the last `cooldown` 
-    number of frames.
+    Counts vehicles crossing a single counting line. 
+    
+    Only vehicles whose anchor point is within the line's counting zone are 
+    considered for counting. A vehicle that appears on the other side of the 
+    line (from a previous side) starts a pending crossing, which is only 
+    confirmed once it has been seen on that side at `hys_n` times. A confirmed 
+    crossing is counted unless that same vehicle was already counted within 
+    the last `cooldown` number of frames.
 
     Args:
         line_id (str): Name of the line, such as "incoming" or "outgoing".
@@ -30,15 +32,16 @@ class LineCrossingCounter:
                            Defaults to DIR_LABELS.
         cooldown (int): Number of frames during which a vehicle that was just 
                         counted cannot be counted again.
-        hys_n (int): Number of frame sightings needed to confirm a crossing. 
+        hys_n (int): Number of sightings on the new side needed to confirm a crossing. 
                      `hys_n=1` confirms it on the first sighting on the new side.
 
     Attributes:
         confirmed_sides (dict): The side each vehicle is confirmed to be on.
         counts (dict): Number of crossings recorded per direction label.
         crossings (list[dict]): One record per counted crossing, with the line 
-                                ID, vehicle ID, frame number, direction and class. 
-                                Refer to `to_events()` for the full event format.
+                                ID, vehicle ID, actual crossing frame, confirmed 
+                                crossing frame, direction and class. Refer to 
+                                `to_events()` for the full event format.
     """
 
     def __init__(self, line_id, line, 
@@ -66,6 +69,7 @@ class LineCrossingCounter:
         self.last_crossed = {}     # track ID -> frame of its last counted crossing
         self.counts = {dir_labels["positive"]: 0, dir_labels["negative"]: 0}
         self.crossings = []
+        self.outcomes = []         # NEW: every confirmed crossing, counted or denied
 
     def contains(self, point):
         """True if an anchor point is inside this line's counting zone or on its edge."""
@@ -74,6 +78,7 @@ class LineCrossingCounter:
     def update(self, tracked_detections, frame_number):
         """
         Process one frame of tracked detections.
+
         Call it once per frame, in the right frame order.
 
         Args:
@@ -84,7 +89,7 @@ class LineCrossingCounter:
         for detection in tracked_detections:
 
             # Only vehicles inside this line's counting zone are considered
-            anchor = anchor_point(detection["box"])
+            anchor = anchor_point(detection["box"]) 
             if not self.contains(anchor):
                 continue
 
@@ -106,8 +111,10 @@ class LineCrossingCounter:
             if track_id not in self.pending:
                 self.pending[track_id] = {"flip_frame": frame_number,
                                           "flip_cls": int(detection["cls_id"]),
-                                          "count": 0}
+                                          "count": 0,
+                                          "trail": []}      
             self.pending[track_id]["count"] += 1
+            self.pending[track_id]["trail"].append(anchor)  
 
             # Not seen on the new side hys_n times yet so wait for more sightings
             if self.pending[track_id]["count"] < self.hys_n:
@@ -119,10 +126,19 @@ class LineCrossingCounter:
             flip_frame = pending["flip_frame"]
             self.confirmed_sides[track_id] = side
 
+            # Decide whether it is counted, then record the outcome either way
+            counted = (track_id not in self.last_crossed or 
+                       flip_frame - self.last_crossed[track_id] > self.cooldown)
+
+            self.outcomes.append({"vehicle_id": track_id,
+                                  "flip_frame": flip_frame,
+                                  "confirmed_frame": frame_number,
+                                  "counted": counted,
+                                  "trail": pending["trail"]})  # Anchor point trail
+
             # Skip the count if this vehicle was counted within the cooldown
-            if track_id in self.last_crossed:
-                if flip_frame - self.last_crossed[track_id] <= self.cooldown:
-                    continue
+            if not counted:
+                continue
 
             # Count it dated at the frame where the crossing started
             self.last_crossed[track_id] = flip_frame
@@ -130,17 +146,20 @@ class LineCrossingCounter:
             self.counts[direction] += 1
             self.crossings.append({"line_id": self.line_id,
                                    "vehicle_id": track_id,
-                                   "frame_number": flip_frame,
+                                   "flip_frame": flip_frame,
+                                   "confirmed_frame": frame_number,
                                    "direction": direction,
                                    "class": CLASS_MAP[pending["flip_cls"]]})
 
 
 def build_counters(clip_cfg, fps):
     """
-    Create one counter per line from a clip's config. Each line's entry needs 
-    `line` and `counting_zone`. `hys_n=1` `directions=DIR_LABELS` serve as 
-    defaults. The cooldown is determined based on the clip's frame rate, so 
-    it always lasts `COOLDOWN_S` seconds.
+    Create one counter per line from a clip's config. 
+    
+    Each line's config entry needs `line` and `counting_zone`. 
+    `hys_n=1` and `directions=DIR_LABELS` serve as defaults. 
+    The cooldown is determined based on the clip's frame rate, 
+    so it always lasts `COOLDOWN_S` seconds.
 
     Args:
         clip_cfg (dict): The clip's entry in the counting lines config, using
@@ -174,9 +193,10 @@ def to_events(counters, source_video, fps):
     events = [{"source_video": source_video,
                "line_id": c["line_id"],
                "vehicle_id": c["vehicle_id"],
-               "frame_number": c["frame_number"],
-               "timestamp": c["frame_number"] / fps,
+               "frame_number": c["flip_frame"],
+               "timestamp": c["flip_frame"] / fps,
                "direction": c["direction"],
                "class": c["class"]}
               for counter in counters for c in counter.crossings]
     return sorted(events, key=lambda e: e["frame_number"])
+

@@ -1,7 +1,8 @@
 """
 Constants and helpers used project-wide for reading configuration files.
+
 Settings that do not change between clips (class names, direction labels,
-the time the cooldown covers) are here. Settings that change per clip
+the time the cooldown covers) are found here. Settings that change per clip
 (counting lines, counting zones, hys_n) are placed in the YAML config files.
 """
 

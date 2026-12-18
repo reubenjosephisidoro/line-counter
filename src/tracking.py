@@ -1,9 +1,10 @@
 """
-Detection and tracking with an Ultralytics YOLO model. `track_vehicles()` 
-runs the detector and the tracker on one frame and returns plain dicts, 
-so the rest of the system never touches Ultralytics objects. The tracker 
-maintains its state inside the model between calls to `track_vehicles()` 
-and each clip needs a fresh model from `load_model()`.
+Detection and tracking with an Ultralytics YOLO model. 
+
+`track_vehicles()` runs the detector and the tracker on one frame and 
+returns plain dicts, so the rest of the system never touches Ultralytics 
+objects. The tracker maintains its state inside the model between calls 
+to `track_vehicles()` and each clip needs a fresh model from `load_model()`.
 """
 
 from ultralytics import YOLO
@@ -28,9 +29,10 @@ def load_model(weights="yolov8m.pt"):
 
 def tracker_file_for_fps(fps, tracker_files):
     """
-    Choose the tracker config file that matches a clip's frame rate. Each 
-    file sets `track_buffer` for one frame rate (25, 30, and 60), so it 
-    always covers the same time in seconds. The frame rate is rounded, so 
+    Choose the tracker config file that matches a clip's frame rate. 
+    
+    Each file sets `track_buffer` for one frame rate (25, 30, and 60), so 
+    it always covers the same time in seconds. The frame rate is rounded, so 
     a 29.97fps clip uses the 30fps file and a 59.94fps uses the 60fps file.
 
     Args:
@@ -68,9 +70,10 @@ def _to_dicts(result, with_ids):
 
 def track_vehicles(frame, model, tracker_file, conf=0.25, agnostic_nms=True):
     """
-    Detect and track the vehicles in one frame. Call it on consecutive 
-    frames of a clip with the same model and tracker file, so track IDs 
-    carry over from frame to frame.
+    Detect and track the vehicles in one frame. 
+    
+    Call it on consecutive frames of a clip with the same model and 
+    tracker file, so track IDs carry over from frame to frame.
 
     Args:
         frame (numpy.ndarray): One video frame in BGR, as OpenCV reads it.
@@ -79,7 +82,7 @@ def track_vehicles(frame, model, tracker_file, conf=0.25, agnostic_nms=True):
         conf (float): Boxes scoring below this are discarded.
         agnostic_nms (bool): If True, overlapping boxes suppress each other
                              across classes. One vehicle cannot keep two 
-                             boxes with the same or different labels.
+                             boxes with different labels.
 
     Returns:
         tuple[list[dict], list[Results]]: A pair (detections, results).

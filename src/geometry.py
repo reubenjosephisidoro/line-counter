@@ -1,8 +1,9 @@
 """
-Helper functions used for calculating a vehicle's anchor point (representing 
-its position for counting), which side of a counting line it is on, and
-whether it is inside a counting zone or outside of it. This module is shared 
-by `counting`, `rendering` and `analysis`.
+Helper functions for determining a vehicle's position relative to lines and zones.
+
+They calculate a vehicle's anchor point (the point that represents its position
+for counting), which side of a counting line it is on, and whether it is inside
+a counting zone. This module is shared by `counting`, `render`, and `analysis`.
 
 Conventions:
 - Points are (x, y) in pixels, with y increasing downward (image coordinates).
@@ -17,10 +18,11 @@ import numpy as np
 
 def anchor_point(box):
     """
-    Determine the point that represents a vehicle's position, which is the 
-    middle of the bottom edge of its box. The bottom edge of a detection box 
-    is the part of the box closest to the road surface, and its middle gives 
-    a single point to test against the counting line and zone.
+    Determine the point that represents a vehicle's position.
+    
+    The anchor point is the middle of the bottom edge of a vehicle's box. The bottom 
+    edge of a detection box is the part of the box closest to the road surface, and 
+    its middle gives a single point to test against the counting line and zone.
 
     Args: 
         box (list[float]): The box as [x1, y1, x2, y2] in pixels.
@@ -33,13 +35,14 @@ def anchor_point(box):
 
 def side_of_line(point, line):
     """
-    Determine which side of a counting line a point is on. It uses the sign 
-    of the cross product between the line (from its first end coordinate to 
-    its second end coordinate) and the anchor point. The line is treated as 
-    infinite, so a cross-product is still computed for an anchor point even 
-    if it is beyond either of the line's end. The counting zone/s, which is 
-    defined in `make_zone`, decides which points will be considered for a 
-    cross-product, and thus will get a sign.
+    Determine which side of a counting line a point is on. 
+    
+    It uses the sign of the cross product between the line (from its first 
+    end coordinate to its second end coordinate) and the anchor point. 
+    The line is treated as infinite, so a cross-product is still computed for 
+    an anchor point even if it is beyond either of the line's end. The counting 
+    zone/s, which is defined in `make_zone`, decides which points will be 
+    considered for a cross-product, and thus will get a sign.
 
     Args:
         point (tuple[float, float]): The point as (x, y).
@@ -48,8 +51,8 @@ def side_of_line(point, line):
 
     Returns:
         str: "positive" if the cross product is above zero, else "negative".
-        With a line drawn left to right (as per the project's convention) 
-        "positive" is below the line in and "negative" is above it (or on it).
+              With a line drawn left to right (as per the project's convention) 
+             "positive" is below the line and "negative" is above it (or on it).
     """
     (x1, y1), (x2, y2) = line
     px, py = point
@@ -60,15 +63,17 @@ def side_of_line(point, line):
 def make_zone(points):
     """
     Convert a counting zone's points into the array OpenCV expects.
+
     Done once when a counter is created, not on every check.
 
     Args:
         points (list[list[int]]): The counting zone's corners as a list of 
-                                  [x, y] points arranged in the right order.
+                                  [x, y] points arranged in the order around 
+                                  the zone's edge.
 
     Returns:
         numpy.ndarray: The zone as an int32 ndarray of shape (n, 2), which is
-                       what `cv2.pointPolygonTest` expects in `point_in_zone`
+                       what `cv2.pointPolygonTest` expects in `point_in_zone`.
     """
     return np.array(points, dtype=np.int32)
 
@@ -90,9 +95,10 @@ def point_in_zone(point, zone):
 def scale_line(line, k, anchor="mid"):
     """
     Lengthen (k > 1) or shorten (k < 1) a line without changing its angle.
+
     One point stays fixed (set by `anchor`), and the ends move straight along 
-    the line, away from it to lengthen the line or toward it to shorten it. 
-    In geometry this is called a dilation.
+    the line, away from the fixed point to lengthen the line or toward it to 
+    shorten the line. In geometry this is called a dilation.
 
     Args:
         line (list[list[int]]): The line as [[x1, y1], [x2, y2]].
