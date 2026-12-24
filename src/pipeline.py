@@ -74,8 +74,9 @@ def load_detections(path):
         return pickle.load(f)
 
 
-def run_clip(video_path, counters, model=None, tracker_file=None,
-             saved_dets=None, out_video=None, log=False, conf=0.25):
+def run_clip(video_path, counters, model=None, 
+             tracker_file=None, saved_dets=None, out_video=None, 
+             log=False, conf=0.25, label="long"):
     """
     Run a clip through tracking (or replay), counting, and drawing.
 
@@ -100,6 +101,8 @@ def run_clip(video_path, counters, model=None, tracker_file=None,
                          video is written.
         log (bool): If True, record every detection with a `FrameLogger`.
         conf (float): Confidence threshold for inference.
+        label (str): The box label style passed to `draw_detection()`:
+                     "long", "short", or None. Defaults to "long".
 
     Returns:
         tuple[list[list[dict]], FrameLogger]: A pair (detections, logger).
@@ -124,6 +127,8 @@ def run_clip(video_path, counters, model=None, tracker_file=None,
     unique_ids = set()
     start = time.time()
 
+    overlay = DebugOverlay(counters, info["fps"], label=label) if writer is not None else None
+
     # A replay without an output video does not need the frames themselves
     read_video = not replay or out_video is not None
     cap = cv2.VideoCapture(video_path) if read_video else None
@@ -131,8 +136,6 @@ def run_clip(video_path, counters, model=None, tracker_file=None,
     if out_video is not None:
         writer = cv2.VideoWriter(out_video, cv2.VideoWriter_fourcc(*"mp4v"),
                                  info["fps"], (info["width"], info["height"]))
-
-    overlay = DebugOverlay(counters, info["fps"]) if writer is not None else None
 
     if replay and not read_video and len(saved_dets) != info["frame_count"]:
         warnings.warn(f"{len(saved_dets)} saved frames vs {info['frame_count']} "
@@ -197,6 +200,6 @@ def run_clip(video_path, counters, model=None, tracker_file=None,
     elapsed = time.time() - start
     print(f"Total unique IDs: {len(unique_ids)}")
     print(f"Duration: {elapsed:.1f}s, "
-          f"processing fps: {frame_number / elapsed}")
+          f"processing fps: {frame_number / max(elapsed, 1e-9):.1f}")
 
     return all_dets, logger

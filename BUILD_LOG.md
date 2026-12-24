@@ -1,5 +1,84 @@
 **This log is for my personal reference but I placed it here because it will show the actual process of completing the project (even though it's messier than the README)
 
+## *Last Update: 2026-12-24*
+
+### DONE
+
+- Ran the official evaluation in `8-counting-evaluation` on all four eval clips, using the `src` tagged `eval-v1`
+  - Each clip was run once with the model. Nothing was changed between clips or after seeing any result
+  - Ultralytics was pinned to 8.4.248 (the version used since notebook 5) and its version printed in the notebook
+- Set the accuracy targets per line instead of per clip, before running any eval clip and added this to `SPEC.md`
+  - Each line's count is what a real user would rely on. Per-clip totals can hide a bad line. 
+    - For instance, one line overcounts while the other undercounts.
+  - A line is only assessed against the targets if it has at least 50 true crossings. Every eval line had more than 50
+- Wrote down the hand-counting rules before counting:
+  - Count every vehicle that physically crosses the line, including ones that were never detected
+  - Ignore the count panel, labels, and line highlights while counting
+  - A vehicle with a split or merged box still counts as one vehicle
+  - For vehicles stting on the line at the start or end of the clip, count them only if their dot crosses during the clip
+- Hand counted on the debug videos
+- Labeled every phantom and miss in an error table per clip: 
+  - Columns includes line, vehicle ID (missing as `<NA>`), start and end frame, type, and cause
+  - Frame ranges are estimates for vehicles hidden during the crossing
+- All 8 lines met both targets:
+  - `eval_overhead_heavy_01`: outgoing 2.9% NCE / 2.9% GER; incoming 0.3% / 1.5%
+  - `eval_overhead_medium_01`: incoming 0.0% / 1.5%; outgoing 2.2% / 2.2%
+  - `eval_roadside_medium_01`: incoming 0.0% / 2.3%; outgoing 2.9% / 8.7%
+  - `eval_roadside_medium_02`: incoming 2.1% / 6.2%; outgoing 2.6% / 2.6%
+  - All clips: 36 errors (11 phantoms, 25 misses) out of 1208 true crossings, 1.2% NCE and 3.0% GER
+  - Added 95% Wilson confidence intervals for each line's GER as additional context (not used for determining pass or fail)
+- Added a `label` option to `render.py`, which determines the label detail to show
+  - "long" (show track ID, class, confidence, and sides), "short" (show only track ID and sides), or None (no box label)
+  - `draw_label()` builds and draws the label from the chosen details.
+  - `run_clip()` takes a `label` argument and passes it to `DebugOverlay`. 
+    - It defaults to "long", so code that doesn't pass it draws exactly what the eval videos showed
+- Committed the `render.py` and `pipeline.py` changes, tagged as `v1.1`
+
+### STILL BROKEN
+
+- The re-rendered debug videos (with short labels) have not been made yet
+  - The original debug videos label every box with its track ID, class, confidence score, and side of each line. 
+  - In heavy traffic, these labels pile up and cover the vehicles, which made hand counting `eval_overhead_heavy_01` harder
+  - The re-rendered videos replay the same saved detections but with shorter labels (track ID and sides only), so they are easier to watch. 
+  - Note that only the drawing changes, the counts stay identical to the evaluation.
+- The 30 fps tracker file uses `track_buffer=75` (2.5 seconds) instead of 72 (2.4 seconds). Kept for now but the reason wasn't recorded
+- `ObjectCounter` baseline not done.
+  - Planning to run the eval clips through Ultralytics' `ObjectCounter` and Supervision's `LineZone` in `9-counting-baselines` 
+  - The same settings will be used as much as possible. 
+    - Use the same detector, confidence threshold, lines, and tracker settings.
+    - Then, score them against this evaluation's true crossings. 
+- Denied crossings are only available through a workaround in notebook 8 (`get_denied_crossings()`), not exported by `counting.py`
+- No unit tests, database, dashboard, or Docker setup yet
+
+### LEARNINGS
+
+- An ID transfer can cause both a miss and a phantom. 
+  - A hidden vehicle's crossing is missed, but another vehicle past the crossing can inherit its ID and be counted again
+- A denied crossing is not an error by itself. It only matters if that vehicle was never counted, which makes it a miss
+- Counting while relying on the debug video's annotations can potentially bias the hand count toward the system's answer
+  - For instance, a vehicle the system has missed did not trigger a line highlight or count change, so it was not noticed. 
+  - This is why the hand-counting rules say to count every vehicle that physically crosses, and to ignore the count panel and highlights
+- A confidence interval shows how much to trust a score. It is not the score itself. 
+  - With 103 crossings, the 8.7% GER line's interval was 4.7% to 15.8%, so it is not clear if the true population GER is under 10%. 
+  - With 1208 crossings, the overall interval was much narrower (2.2% to 4.1%)
+- A segment check (only counting crossings within the line's ends) would have solved the original cross-lane problem without defining zones. 
+  - However, the zones still allowed us exclude areas and gate where sides are tracked
+  - Still, a segment check (like what `ObjectCounter` implements) could be a simpler option in a future version
+
+### FOR THE NEXT SESSION
+
+- Re-render the four debug videos with short labels from the saved detections 
+  - Check that their events match the evaluation's, and link them in notebook 8
+- Start the baseline comparisons with Ultralytics' `ObjectCounter` and Supervision's `LineZone`
+  - Check the system's performance against these two off-the-shelf counting tools
+- Ship the project with: 
+  - A single command to process a clip, 
+  - An SQLite database
+  - Streamlit dashboard 
+  - Docker
+  - README with a short demo recording
+
+
 ## *Last Update: 2026-12-18*
 
 ### DONE

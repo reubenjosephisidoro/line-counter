@@ -164,7 +164,7 @@ def draw_detection(frame, detection, counters, dot_color=NEUTRAL_COLOR):
     x1, y1, x2, y2 = [int(v) for v in detection["box"]]
 
     # A thin gray box is drawn without labels and anchor dots
-    # for detections that are outside of very counting zone    
+    # for detections that are outside of every counting zone    
     anchor = anchor_point(detection["box"])
     if not any(counter.contains(anchor) for counter in counters):
         cv2.rectangle(frame, (x1, y1), (x2, y2), OUT_OF_ZONE_COLOR, st["box_out"])

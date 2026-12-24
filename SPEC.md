@@ -3,7 +3,7 @@
 "Submitted for your approval: a 1997 Corolla, ID 3, last seen at y=397. It will cross no line.   
 It will register no event. It has entered... the Twilight Zone."
 
-*Last updated: 2026-12-09* 
+*Last updated: 2026-12-19* 
 
 This document details the high-level scope of this project. It aims to identify what  
 the delivarible is, what it is not, foundational parameters, architectural constraints,   
@@ -89,11 +89,17 @@ occurs, these are phantom counts (false positives) and are already captured by t
 reported but not scored. Class confusion (e.g., mistaking a `truck` for a `bus`)  
 is expected and correcting it is not a project goal.  
 
-- **Reporting.** These metrics are reported for each clip, not averaged into a  
-single headline number. Accuracy can substantially vary with traffic density,  
-angle of the camera setup, and occlusion, and a single average would hide this.  
-The targets shown above is expected to be met on clear, moderate-density daytime  
-footage. Degradation on harder clips is documented and will be shown (not hidden). 
+- **Reporting.** These metrics are reported for each line and each clip, not averaged into a  
+single headline number. Accuracy can substantially vary with traffic density,    
+angle of the camera setup, and occlusion, and a single average would hide this.    
+The targets apply per line rather than per clip, since each line's count is what someone    
+using the system would rely on. A line is only assessed against the targets if it has    
+at least 50 true crossings in the clip. Lines with fewer are still reported, but marked    
+as too small to assess, since a single error would swing their error rate by several percent.    
+Clip totals are reported as a summary only. The targets shown above are expected to be met on   
+clear, moderate-density daytime footage. Degradation on harder clips is documented and will be   
+shown (not hidden). **Revision (2026-12-19).** Targets now apply per line, with the 50-crossing  
+minimum, set before any eval clip was run.
 
 - **Revision note.** These targets were set before any implementation and    
 are provisional. If they prove unachievable, they will be revised and the reason  
