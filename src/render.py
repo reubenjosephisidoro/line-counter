@@ -27,6 +27,7 @@ BOX_TEXT_COLOR = (0, 0, 0)          # black for labels on each box
 COUNT_TEXT_COLOR = (255, 255, 255)  # white for the count panel
 SIDE_SYMBOLS = {"positive": "+", "negative": "-"}
 FONT = cv2.FONT_HERSHEY_SIMPLEX
+LABEL_STYLES = ("long", "short", None) # allowed values for `label`
 
 # Anchor dot colors. Green and red are also the line's flashing colors
 NEUTRAL_COLOR = (255, 255, 255)     # white - no crossing in progress
@@ -142,14 +143,68 @@ def draw_lines(frame, counters, frame_number, fps):
         cv2.line(frame, p1, p2, color, thick, cv2.LINE_AA)
 
 
-def draw_detection(frame, detection, counters, dot_color=NEUTRAL_COLOR):
+def draw_label(frame, counters, 
+               detection, color,
+               track_id=True, 
+               cls_label=True, 
+               conf_score=True,
+               line_ids=None):
+    """
+    Draw a box's label from the chosen details on a filled background.
+
+    Args:
+        frame (numpy.ndarray): The BGR frame to draw on.
+        counters (list[LineCrossingCounter]): The clip's counters.
+        detection (dict): The detection, with "box", "cls_id", "track_id",
+                          and "conf_score".
+        color (tuple[int, int, int]): The label background's color in BGR.
+        track_id (bool): Show the track ID.
+        cls_label (bool): Show the class name.
+        conf_score (bool): Show the confidence score.
+        line_ids (list[str]): The lines whose confirmed side is to be shown, such 
+                              as ["incoming", "outgoing"]. None shows no sides.
+    """
+    st = _style(frame)
+    labels = []
+
+    tid = int(detection["track_id"])
+    if track_id: labels.append(f"ID:{tid}")  
+    if cls_label: labels.append(f"{CLASS_MAP[int(detection['cls_id'])]}") 
+    if conf_score: labels.append(f"{detection['conf_score']:.2f}")
+
+    if line_ids: 
+        if len(line_ids) > len(counters):
+            raise ValueError("`len(line_ids)` cannot exceed the number of counters.")
+        
+        # Confirmed side of each line, such as "inc:+, out:N/A"
+        sides = ", ".join(
+            f"{counter.line_id[0:3]}:"
+            f"{SIDE_SYMBOLS.get(counter.confirmed_sides.get(tid), 'N/A')}"
+            for counter in counters if counter.line_id in line_ids)
+
+        labels.append(sides)
+
+    label = ", ".join(labels)
+
+    scale, thick, pad = st["label_scale"], st["label_thick"], st["label_pad"]
+    (tw, th), baseline = cv2.getTextSize(label, FONT, scale, thick)
+    x1, y1 = int(detection["box"][0]), int(detection["box"][1])
+    top = max(y1 - th - baseline - 2 * pad, 0)
+
+    cv2.rectangle(frame, (x1, top),
+                  (x1 + tw + 2 * pad, top + th + baseline + 2 * pad), color, -1)
+    cv2.putText(frame, label, (x1 + pad, top + pad + th),
+                FONT, scale, BOX_TEXT_COLOR, thick, cv2.LINE_AA)
+
+
+def draw_detection(frame, detection, counters, dot_color=NEUTRAL_COLOR, label="long"):
     """
     Draw one detection's box and its label and anchor dot if it is inside a counting zone.
 
     A detection inside at least one counting zone is drawn a box in its 
-    class's color with a label consisting of its track ID, class, confidence 
-    score, and confirmed side of each line. A detection outside every zone 
-    is drawn a thin gray box only.
+    class's color with a label (set by `label`) that can consist of its 
+    track ID, class, confidence score, and confirmed side of each line. 
+    A detection outside every zone is drawn a thin gray box only.
 
     Args:
         frame (numpy.ndarray): The BGR frame to draw on.
@@ -159,6 +214,9 @@ def draw_detection(frame, detection, counters, dot_color=NEUTRAL_COLOR):
         dot_color (tuple[int, int, int]): The anchor dot's color in BGR, set
                                           by the crossing's state. It defaults
                                           to `NEUTRAL_COLOR`.
+        label (str): "long" (track ID, class, confidence score, and each
+                    line's side), "short" (track ID and each line's side),
+                    or None for no label. Defaults to "long".  
     """
     st = _style(frame)
     x1, y1, x2, y2 = [int(v) for v in detection["box"]]
@@ -170,7 +228,6 @@ def draw_detection(frame, detection, counters, dot_color=NEUTRAL_COLOR):
         cv2.rectangle(frame, (x1, y1), (x2, y2), OUT_OF_ZONE_COLOR, st["box_out"])
         return
 
-    track_id = int(detection["track_id"])
     cls_id = int(detection["cls_id"])
     color = BOX_COLORS[cls_id]
     cv2.rectangle(frame, (x1, y1), (x2, y2), color, st["box"])
@@ -179,24 +236,16 @@ def draw_detection(frame, detection, counters, dot_color=NEUTRAL_COLOR):
     # so it shows as a dot with a thin black border
     _draw_dot(frame, anchor, st["dot"], st["dot_outline"], dot_color)
 
-    # Confirmed side of each line, such as "inc:+, out:N/A"
-    sides = ", ".join(
-        f"{counter.line_id[0:3]}:"
-        f"{SIDE_SYMBOLS.get(counter.confirmed_sides.get(track_id), 'N/A')}"
-        for counter in counters)
+    line_ids = [counter.line_id for counter in counters]
 
-    label = (f"ID:{track_id}, "
-             f"{CLASS_MAP[cls_id]}, "
-             f"{detection['conf_score']:.2f}, "
-             f"{sides}")
-    
-    scale, thick, pad = st["label_scale"], st["label_thick"], st["label_pad"]
-    (tw, th), baseline = cv2.getTextSize(label, FONT, scale, thick)
-    top = max(y1 - th - baseline - 2 * pad, 0)
-    cv2.rectangle(frame, (x1, top),
-                  (x1 + tw + 2 * pad, top + th + baseline + 2 * pad), color, -1)
-    cv2.putText(frame, label, (x1 + pad, top + pad + th),
-                FONT, scale, BOX_TEXT_COLOR, thick, cv2.LINE_AA)
+    if label not in LABEL_STYLES:
+        raise ValueError(f"label must be 'short', 'long', or None, not {label!r}")
+
+    if label == "short":
+        draw_label(frame, counters, detection, color,  
+                cls_label=False, conf_score=False, line_ids=line_ids)
+    elif label == "long": 
+        draw_label(frame, counters, detection, color, line_ids=line_ids)
 
 
 def draw_counts(frame, counters, frame_number, fps):
@@ -301,11 +350,17 @@ class DebugOverlay:
         counters (list[LineCrossingCounter]): The clip's counters.
         fps (float): The clip's frame rate, used to convert durations into no. 
                      of frames.
+        label (str): The box label style passed to `draw_detection()`:
+                    "long", "short", or None. Defaults to "long".
     """
 
-    def __init__(self, counters, fps):
+    def __init__(self, counters, fps, label="long"):
+        if label not in LABEL_STYLES:
+            raise ValueError(f"label must be 'short', 'long', or None, not {label!r}")
+        
         self.counters = counters
         self.fps = fps
+        self.label = label
         self.outcome_frames = to_frames(OUTCOME_S, fps)
         self.seen = [0] * len(counters)  # outcomes already picked up per counter
 
@@ -401,6 +456,6 @@ class DebugOverlay:
                     _draw_dot(frame, point, st["trail_dot"], st["dot_outline"], color)
 
         for detection, color, _ in dots:
-            draw_detection(frame, detection, self.counters, dot_color=color)
+            draw_detection(frame, detection, self.counters, dot_color=color, label=self.label)
 
         draw_counts(frame, self.counters, frame_number, self.fps)

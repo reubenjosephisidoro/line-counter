@@ -127,7 +127,7 @@ def run_clip(video_path, counters, model=None,
     unique_ids = set()
     start = time.time()
 
-    overlay = DebugOverlay(counters, info["fps"], label=label) if writer is not None else None
+    overlay = DebugOverlay(counters, info["fps"], label=label) if out_video is not None else None
 
     # A replay without an output video does not need the frames themselves
     read_video = not replay or out_video is not None
